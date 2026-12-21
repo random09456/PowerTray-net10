@@ -1,0 +1,79 @@
+name: Build PowerTray (.NET 10)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-net10:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read version and patch for .NET 10
+        id: meta
+        shell: pwsh
+        run: |
+          $version = (([xml](Get-Content "Directory.Build.props")).Project.PropertyGroup.Version | Select-Object -First 1).Trim()
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+          Get-ChildItem -Recurse -Filter "*.csproj" | ForEach-Object {
+            $content = Get-Content -Raw $_.FullName
+            $updated = $content.Replace('net8.0-windows', 'net10.0-windows').Replace('net8.0', 'net10.0')
+            if ($updated -ne $content) {
+              Set-Content -Path $_.FullName -Value $updated -NoNewline
+            }
+          }
+
+          $dashPath = "PowerTray\Views\DashboardWindow.xaml.cs"
+          $aliasLine = "using ContextMenu = System.Windows.Controls.ContextMenu;"
+          if (Test-Path $dashPath) {
+            $dash = Get-Content -Raw $dashPath
+            if (-not $dash.Contains($aliasLine)) {
+              $dash = "$aliasLine`r`n" + $dash
+              Set-Content -Path $dashPath -Value $dash -NoNewline
+            }
+          }
+
+          $issPath = "installer\PowerTray.iss"
+          $iss = Get-Content -Raw $issPath
+          $iss = $iss.Replace('Microsoft.WindowsDesktop.App\8.*', 'Microsoft.WindowsDesktop.App\10.*')
+          $iss = $iss.Replace('.NET 8 Desktop Runtime', '.NET 10 Desktop Runtime')
+          $iss = $iss.Replace('download/dotnet/8.0', 'download/dotnet/10.0')
+          Set-Content -Path $issPath -Value $iss -NoNewline
+
+      - name: Build and run checks
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build .\PowerTray.slnx -c Release
+          if (Test-Path ".\tests\PowerTray.ThermalChecks") {
+            dotnet run --project .\tests\PowerTray.ThermalChecks -c Release
+          }
+          if (Test-Path ".\tests\PowerTray.MonitoringChecks") {
+            dotnet run --project .\tests\PowerTray.MonitoringChecks -c Release
+          }
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -and -not (Get-Command iscc.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y
+          }
+
+      - name: Build Installer
+        shell: pwsh
+        run: .\installer\build-installer.ps1
+
+      - name: Upload Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: PowerTray-${{ steps.meta.outputs.version }}-net10-Installer
+          path: .private/dist/*.exe
+          include-hidden-files: true
+          if-no-files-found: error
