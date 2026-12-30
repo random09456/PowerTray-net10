@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: bafa65c
+        description: 'Commit-ID aus dem Original-Repo (leer = neuester Stand)'
         required: false
-        default: ''
+        default: 'bafa65c'
         type: string
 
 jobs:
@@ -26,7 +26,8 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          git checkout $env:TARGET_COMMIT.Trim()
+          $target = $env:TARGET_COMMIT.Trim().ToLowerInvariant()
+          git checkout $target
           git log -1 --oneline
 
       - name: Setup .NET 10 SDK
