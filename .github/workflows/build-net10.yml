@@ -2,13 +2,32 @@ name: Build PowerTray (.NET 10)
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: bafa65c
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build-net10:
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout upstream repository
         uses: actions/checkout@v4
+        with:
+          repository: AndreySemjonov/PowerTray
+          fetch-depth: 0
+
+      - name: Switch to selected commit
+        if: ${{ inputs.commit != '' }}
+        env:
+          TARGET_COMMIT: ${{ inputs.commit }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git checkout $env:TARGET_COMMIT.Trim()
+          git log -1 --oneline
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
@@ -20,7 +39,9 @@ jobs:
         shell: pwsh
         run: |
           $version = (([xml](Get-Content "Directory.Build.props")).Project.PropertyGroup.Version | Select-Object -First 1).Trim()
+          $shortSha = (git rev-parse --short HEAD).Trim()
           "version=$version" >> $env:GITHUB_OUTPUT
+          "sha=$shortSha" >> $env:GITHUB_OUTPUT
 
           Get-ChildItem -Recurse -Filter "*.csproj" | ForEach-Object {
             $content = Get-Content -Raw $_.FullName
@@ -73,7 +94,7 @@ jobs:
       - name: Upload Installer
         uses: actions/upload-artifact@v4
         with:
-          name: PowerTray-${{ steps.meta.outputs.version }}-net10-Installer
+          name: PowerTray-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.sha }}-net10-Installer
           path: .private/dist/*.exe
           include-hidden-files: true
           if-no-files-found: error
